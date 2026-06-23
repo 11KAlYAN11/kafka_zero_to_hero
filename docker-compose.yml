@@ -1,0 +1,80 @@
+version: '3.8'
+
+# ====================================================
+# Kafka Local Setup using Docker
+# ====================================================
+# Run:   docker-compose up -d
+# Stop:  docker-compose down -v        ← -v removes stale Zookeeper data too!
+# Logs:  docker-compose logs -f kafka
+# UI:    http://localhost:8085
+# ====================================================
+
+services:
+
+  # Zookeeper - Kafka's coordinator
+  # Interview Q: What is Zookeeper in Kafka?
+  # Answer: Manages broker metadata, leader election, consumer group coordination.
+  #         Kafka 2.8+ can run without it (KRaft mode) but ZK is still widely used.
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: zookeeper
+    restart: unless-stopped
+    ports:
+      - "2181:2181"
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    healthcheck:
+      # cub = Confluent Utility Belt — built into their images, checks if ZK is ready
+      test: [ "CMD", "cub", "zk-ready", "localhost:2181", "30" ]
+      interval: 10s
+      timeout: 35s
+      retries: 5
+      start_period: 15s
+
+  # Kafka Broker - The actual message broker
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: kafka
+    restart: unless-stopped
+    ports:
+      - "9092:9092"   # EXTERNAL → your Spring Boot app on host connects here
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      # INTERNAL → Docker-to-Docker (kafka-ui uses this)
+      # EXTERNAL → Host machine (Spring Boot app uses this)
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9092
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_RETENTION_HOURS: 168
+      # Fixes the NodeExistsException: tell Kafka to wait for ZK fully ready
+      KAFKA_ZOOKEEPER_SESSION_TIMEOUT_MS: 18000
+      KAFKA_ZOOKEEPER_CONNECTION_TIMEOUT_MS: 18000
+    depends_on:
+      zookeeper:
+        condition: service_healthy    # ← Wait until ZK passes healthcheck before starting Kafka
+    healthcheck:
+      test: [ "CMD", "bash", "-c", "kafka-topics --bootstrap-server localhost:9092 --list" ]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  # Kafka UI - Visual dashboard to see topics, messages, consumer groups
+  # Access at: http://localhost:8085
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: kafka-ui
+    restart: unless-stopped
+    ports:
+      - "8085:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local-kafka
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+    depends_on:
+      kafka:
+        condition: service_healthy    # ← Wait until Kafka is ready before UI starts

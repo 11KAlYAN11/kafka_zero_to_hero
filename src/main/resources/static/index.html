@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>🚀 Kafka Order Dashboard</title>
+  <style>
+    :root {
+      --bg:       #0f1117;
+      --card:     #1a1d27;
+      --border:   #2e3348;
+      --accent:   #6c63ff;
+      --green:    #00d4aa;
+      --yellow:   #ffd166;
+      --red:      #ef476f;
+      --text:     #e2e8f0;
+      --muted:    #64748b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', system-ui, sans-serif; min-height: 100vh; }
+
+    /* ── Header ── */
+    header {
+      background: linear-gradient(135deg, #1a1d27 0%, #252a3d 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 16px 28px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    header h1 { font-size: 1.4rem; font-weight: 700; }
+    header h1 span { color: var(--accent); }
+    .status-bar { display: flex; gap: 20px; font-size: .8rem; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+    .dot.online  { background: var(--green); box-shadow: 0 0 6px var(--green); animation: pulse 2s infinite; }
+    .dot.offline { background: var(--red); }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+    /* ── Layout ── */
+    main { display: grid; grid-template-columns: 380px 1fr; gap: 20px; padding: 20px 28px; }
+    @media(max-width:900px){ main { grid-template-columns: 1fr; } }
+
+    /* ── Cards ── */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .card h2 { font-size: .95rem; font-weight: 600; margin-bottom: 16px; display: flex; align-items: center; gap: 8px; }
+    .card h2 .icon { font-size: 1.1rem; }
+
+    /* ── Forms ── */
+    .form-group { margin-bottom: 12px; }
+    label { display: block; font-size: .78rem; color: var(--muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: .04em; }
+    input[type=text], input[type=number] {
+      width: 100%; padding: 9px 12px;
+      background: #0f1117; border: 1px solid var(--border); border-radius: 8px;
+      color: var(--text); font-size: .9rem; outline: none;
+      transition: border-color .2s;
+    }
+    input:focus { border-color: var(--accent); }
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 10px 18px; border: none; border-radius: 8px;
+      font-size: .88rem; font-weight: 600; cursor: pointer;
+      transition: opacity .2s, transform .1s;
+    }
+    .btn:active { transform: scale(.97); }
+    .btn:disabled { opacity: .5; cursor: not-allowed; }
+    .btn-primary   { background: var(--accent); color: #fff; }
+    .btn-secondary { background: var(--green);  color: #000; }
+    .btn-danger    { background: var(--red);    color: #fff; }
+    .btn-sm        { padding: 6px 12px; font-size: .78rem; }
+    .btn-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+
+    /* ── Toast / feedback ── */
+    #toast {
+      position: fixed; bottom: 24px; right: 24px; z-index: 999;
+      background: var(--accent); color: #fff;
+      padding: 10px 18px; border-radius: 8px; font-size: .85rem;
+      opacity: 0; transform: translateY(10px);
+      transition: opacity .3s, transform .3s;
+      pointer-events: none;
+    }
+    #toast.show { opacity: 1; transform: translateY(0); }
+
+    /* ── Stats bar ── */
+    .stats-bar { display: flex; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+    .stat {
+      flex: 1; min-width: 100px;
+      background: #0f1117; border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 14px; text-align: center;
+    }
+    .stat .val { font-size: 1.5rem; font-weight: 700; }
+    .stat .lbl { font-size: .7rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+    .stat.p0 .val { color: var(--accent); }
+    .stat.p1 .val { color: var(--green);  }
+    .stat.p2 .val { color: var(--yellow); }
+    .stat.total .val { color: var(--text); }
+
+    /* ── Stream log ── */
+    #stream-log {
+      height: 420px; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 6px;
+      scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+    }
+    .log-entry {
+      background: #0f1117; border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px 12px; font-size: .8rem; line-height: 1.5;
+      animation: slideIn .3s ease;
+    }
+    @keyframes slideIn { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
+    .log-entry .meta { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+    .badge {
+      padding: 2px 8px; border-radius: 20px; font-size: .7rem; font-weight: 600;
+    }
+    .badge.p0 { background: #3b35aa22; color: var(--accent); border: 1px solid var(--accent)44; }
+    .badge.p1 { background: #00d4aa22; color: var(--green);  border: 1px solid var(--green)44;  }
+    .badge.p2 { background: #ffd16622; color: var(--yellow); border: 1px solid var(--yellow)44; }
+    .badge.time { background: transparent; color: var(--muted); border: 1px solid var(--border); }
+    .badge.offset { background: transparent; color: var(--muted); border: 1px solid var(--border); }
+    .log-entry .key  { color: var(--yellow); font-weight: 600; }
+    .log-entry .val  { color: var(--muted); word-break: break-all; }
+    .empty-state { color: var(--muted); text-align: center; padding: 60px 0; font-size: .9rem; }
+
+    /* ── Links ── */
+    .link-row { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+    .ext-link {
+      text-decoration: none; color: var(--accent); font-size: .8rem;
+      border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px;
+      transition: background .2s;
+    }
+    .ext-link:hover { background: var(--accent)22; }
+
+    /* ── Kafka cheat-sheet ── */
+    .cheat dt { font-size: .75rem; color: var(--accent); font-weight: 600; margin-top: 10px; }
+    .cheat dd { font-size: .75rem; color: var(--muted); margin-left: 10px; }
+  </style>
+</head>
+<body>
+
+<!-- ── HEADER ── -->
+<header>
+  <h1>🚀 <span>Kafka</span> Order Dashboard</h1>
+  <div class="status-bar">
+    <span><span class="dot" id="kafka-dot"></span><span id="kafka-status">Connecting…</span></span>
+    <span style="color:var(--muted)">http://localhost:8086</span>
+    <a class="ext-link" href="http://localhost:8085" target="_blank">🖥 Kafka UI</a>
+  </div>
+</header>
+
+<main>
+
+  <!-- ════════════ LEFT PANEL ════════════ -->
+  <div style="display:flex; flex-direction:column; gap:16px;">
+
+    <!-- Single Order -->
+    <div class="card">
+      <h2><span class="icon">📦</span>Send Single Order</h2>
+      <div class="form-group">
+        <label>Order ID</label>
+        <input id="orderId" type="text" placeholder="ORD-001" value="ORD-001"/>
+      </div>
+      <div class="form-group">
+        <label>Item</label>
+        <input id="item" type="text" placeholder="Laptop" value="Laptop"/>
+      </div>
+      <div class="form-group">
+        <label>Quantity</label>
+        <input id="qty" type="number" value="1" min="1"/>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="sendSingle()">⚡ Publish to Kafka</button>
+        <button class="btn btn-sm" style="background:var(--border);color:var(--text)" onclick="randomize()">🎲 Random</button>
+      </div>
+    </div>
+
+    <!-- Bulk Orders -->
+    <div class="card">
+      <h2><span class="icon">📬</span>Send Bulk Orders</h2>
+      <div class="form-group">
+        <label>How many orders?</label>
+        <input id="bulkCount" type="number" value="5" min="1" max="50"/>
+      </div>
+      <p style="font-size:.78rem;color:var(--muted);margin-bottom:12px;">
+        Watch different orders land on different partitions — that's Kafka's key-based routing in action!
+      </p>
+      <div class="btn-row">
+        <button class="btn btn-secondary" onclick="sendBulk(5)">Send 5</button>
+        <button class="btn btn-secondary" onclick="sendBulk(10)">Send 10</button>
+        <button class="btn btn-secondary" onclick="sendBulk(0)">Custom</button>
+      </div>
+    </div>
+
+    <!-- Quick links + cheat-sheet -->
+    <div class="card">
+      <h2><span class="icon">📚</span>Kafka Interview Cheat-Sheet</h2>
+      <dl class="cheat">
+        <dt>Topic</dt><dd>Named stream of messages (like a DB table)</dd>
+        <dt>Partition</dt><dd>Sub-log within a topic; enables parallelism</dd>
+        <dt>Offset</dt><dd>Sequential ID of a message inside a partition</dd>
+        <dt>Producer</dt><dd>Writes messages to a topic</dd>
+        <dt>Consumer</dt><dd>Reads messages from a topic</dd>
+        <dt>Consumer Group</dt><dd>Set of consumers that share a topic's partitions</dd>
+        <dt>Broker</dt><dd>A single Kafka server node</dd>
+        <dt>Key-based routing</dt><dd>Same key → same partition → ordered delivery</dd>
+        <dt>auto-offset-reset=earliest</dt><dd>Read from beginning on first start</dd>
+      </dl>
+      <div class="link-row">
+        <a class="ext-link" href="http://localhost:8085/ui/clusters/local-kafka/topics" target="_blank">📂 Topics</a>
+        <a class="ext-link" href="http://localhost:8085/ui/clusters/local-kafka/consumer-groups" target="_blank">👥 Consumer Groups</a>
+        <a class="ext-link" href="/api/orders/history" target="_blank">📜 History JSON</a>
+      </div>
+    </div>
+
+  </div><!-- end left panel -->
+
+  <!-- ════════════ RIGHT PANEL ════════════ -->
+  <div style="display:flex; flex-direction:column; gap:16px;">
+
+    <!-- Stats -->
+    <div class="stats-bar">
+      <div class="stat total"><div class="val" id="cnt-total">0</div><div class="lbl">Total</div></div>
+      <div class="stat p0">  <div class="val" id="cnt-p0">0</div>   <div class="lbl">Partition 0</div></div>
+      <div class="stat p1">  <div class="val" id="cnt-p1">0</div>   <div class="lbl">Partition 1</div></div>
+      <div class="stat p2">  <div class="val" id="cnt-p2">0</div>   <div class="lbl">Partition 2</div></div>
+    </div>
+
+    <!-- Live Stream -->
+    <div class="card" style="flex:1">
+      <h2 style="justify-content:space-between">
+        <span><span class="icon">🔴</span>Live Order Stream <span style="font-size:.7rem;color:var(--muted)" id="stream-status">(connecting…)</span></span>
+        <button class="btn btn-sm btn-danger" onclick="clearLog()">🗑 Clear</button>
+      </h2>
+      <div id="stream-log">
+        <div class="empty-state" id="empty-msg">
+          No orders yet.<br/>Send a single order or bulk orders 👆
+        </div>
+      </div>
+    </div>
+
+  </div><!-- end right panel -->
+
+</main>
+
+<!-- Toast -->
+<div id="toast"></div>
+
+<script>
+  // ── counters ──
+  const counts = { total: 0, 0: 0, 1: 0, 2: 0 };
+
+  // ── load history on page load ──
+  fetch('/api/orders/history')
+    .then(r => r.json())
+    .then(orders => {
+      if (orders.length > 0) {
+        orders.reverse().forEach(o => addEntry(o, false));
+        updateStats();
+      }
+    })
+    .catch(() => {});
+
+  // ── SSE live stream ──
+  function connectSSE() {
+    const es = new EventSource('/api/orders/stream');
+    es.addEventListener('order', e => {
+      try {
+        const data = JSON.parse(e.data);
+        addEntry(data, true);
+        updateStats();
+      } catch(_) {}
+    });
+    es.onopen  = () => {
+      document.getElementById('stream-status').textContent  = '(live ✅)';
+      document.getElementById('kafka-dot').className        = 'dot online';
+      document.getElementById('kafka-status').textContent   = 'Kafka Connected';
+    };
+    es.onerror = () => {
+      document.getElementById('stream-status').textContent  = '(reconnecting…)';
+      document.getElementById('kafka-dot').className        = 'dot offline';
+      document.getElementById('kafka-status').textContent   = 'Kafka Disconnected';
+      es.close();
+      setTimeout(connectSSE, 3000); // auto-reconnect
+    };
+  }
+  connectSSE();
+
+  // ── add a log entry ──
+  function addEntry(o, prepend) {
+    const log   = document.getElementById('stream-log');
+    const empty = document.getElementById('empty-msg');
+    if (empty) empty.remove();
+
+    const p = o.partition ?? 0;
+    counts.total++;
+    counts[p] = (counts[p] || 0) + 1;
+
+    const entry = document.createElement('div');
+    entry.className = 'log-entry';
+    entry.innerHTML = `
+      <div class="meta">
+        <span class="badge time">⏰ ${o.time || ''}</span>
+        <span class="badge p${p}">Partition ${p}</span>
+        <span class="badge offset">Offset ${o.offset ?? ''}</span>
+        <span class="badge" style="background:#ffffff11;color:#aaa;border:1px solid #333">📂 ${o.topic || 'order-topic'}</span>
+      </div>
+      <div><span class="key">🔑 ${escHtml(String(o.key || ''))}</span></div>
+      <div class="val">📄 ${escHtml(String(o.value || ''))}</div>
+    `;
+    if (prepend) {
+      log.insertBefore(entry, log.firstChild);
+      log.scrollTop = 0;
+    } else {
+      log.appendChild(entry);
+    }
+  }
+
+  function updateStats() {
+    document.getElementById('cnt-total').textContent = counts.total;
+    document.getElementById('cnt-p0').textContent    = counts[0] || 0;
+    document.getElementById('cnt-p1').textContent    = counts[1] || 0;
+    document.getElementById('cnt-p2').textContent    = counts[2] || 0;
+  }
+
+  // ── send single order ──
+  async function sendSingle() {
+    const orderId = document.getElementById('orderId').value.trim() || 'ORD-001';
+    const item    = document.getElementById('item').value.trim()    || 'Item';
+    const qty     = document.getElementById('qty').value            || 1;
+    const url     = `/api/orders?orderId=${encodeURIComponent(orderId)}&item=${encodeURIComponent(item)}&quantity=${qty}`;
+    const res = await fetch(url, { method: 'POST' });
+    const json = await res.json();
+    toast(`✅ ${json.message || 'Sent!'}`);
+    // auto-increment orderId for next click
+    const m = orderId.match(/^(.*?)(\d+)$/);
+    if (m) document.getElementById('orderId').value = m[1] + (parseInt(m[2]) + 1);
+  }
+
+  // ── send bulk orders ──
+  async function sendBulk(n) {
+    const count = n > 0 ? n : parseInt(document.getElementById('bulkCount').value) || 5;
+    const res  = await fetch(`/api/orders/bulk?count=${count}`, { method: 'POST' });
+    const json = await res.json();
+    toast(`✅ ${json.message}`);
+  }
+
+  // ── randomize form ──
+  const items = ['Laptop','Phone','Headphones','Keyboard','Monitor','Mouse','Webcam','SSD','GPU','RAM'];
+  function randomize() {
+    const id = 'ORD-' + Math.floor(Math.random() * 9000 + 1000);
+    document.getElementById('orderId').value = id;
+    document.getElementById('item').value    = items[Math.floor(Math.random() * items.length)];
+    document.getElementById('qty').value     = Math.floor(Math.random() * 10) + 1;
+  }
+
+  // ── clear log ──
+  function clearLog() {
+    document.getElementById('stream-log').innerHTML =
+      '<div class="empty-state" id="empty-msg">Log cleared. Send new orders to see them here.</div>';
+    counts.total = counts[0] = counts[1] = counts[2] = 0;
+    updateStats();
+  }
+
+  // ── tiny toast ──
+  function toast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 3000);
+  }
+
+  function escHtml(s) {
+    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+</script>
+</body>
+</html>
+
